@@ -71,8 +71,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
         case .startAgain:
             Task { await model.start() }
-        case .retryNotes(let folder):
-            model.enqueue(folder)
+        case .retryNotes(let job):
+            model.enqueue(job)
+        case .retryDownload(let language):
+            Task { await model.choose(language) }
         }
     }
 
@@ -92,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(.sectionHeader(title: "Recent Meetings"))
             for meeting in meetings {
                 let title = meetingTitle(meeting.date)
-                if model.queue.contains(where: { $0.lastPathComponent == meeting.folder.lastPathComponent }) {
+                if model.isWriting(meeting.folder) {
                     let item = NSMenuItem(title: "\(title) (writing notes)", action: nil, keyEquivalent: "")
                     item.isEnabled = false
                     menu.addItem(item)
@@ -116,15 +118,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         microphone.isEnabled = model.phase == .idle
         menu.addItem(microphone)
 
-        let speech = NSMenuItem(title: "Speech Model", action: nil, keyEquivalent: "")
-        speech.submenu = NSMenu()
-        for (id, title) in [("en-US", "English (US)"), ("en-IN", "English (India)")] {
-            speech.submenu?.addItem(ClosureMenuItem(title, isOn: model.settings.locale.identifier == id) { [model, defaults] in
-                model.settings.locale = Locale(identifier: id)
-                defaults.set(id, forKey: "locale")
+        let languages = NSMenuItem(title: "Meeting Language", action: nil, keyEquivalent: "")
+        languages.submenu = NSMenu()
+        for language in MeetingLanguage.allCases {
+            languages.submenu?.addItem(ClosureMenuItem(language.menuTitle, isOn: model.language == language) { [model, defaults] in
+                defaults.set(language.rawValue, forKey: "locale")
+                Task { await model.choose(language) }
             })
         }
-        menu.addItem(speech)
+        menu.addItem(languages)
 
         let login = SMAppService.mainApp
         menu.addItem(ClosureMenuItem("Open at Login", isOn: login.status == .enabled) {

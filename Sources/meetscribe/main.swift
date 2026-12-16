@@ -12,7 +12,7 @@ meetscribe records a meeting on this Mac, then writes a transcript and a summary
 
 Options:
   --name <name>      your name in the notes (default: your macOS first name)
-  --locale <id>      speech model, en-US or en-IN (default: en-US)
+  --locale <id>      meeting language, such as en-US, hi-IN, gu-IN, or mul-IN (default: en-US)
   --out <folder>     where session folders go (default: ~/Meetings)
   --no-mic           record system audio only
 """
@@ -82,7 +82,7 @@ func writeNotes(_ folder: URL, tracks: [(URL, Source)]? = nil, settings: Setting
         status($0.detail)
     }
     status("")
-    if let error = result.summaryError { print("summary failed: \(error)") }
+    if let reason = result.missingSummary { print(reason) }
     print("notes: \(result.notes.path)")
     return result.notes
 }

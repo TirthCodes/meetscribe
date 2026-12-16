@@ -3,6 +3,24 @@ import CoreMedia
 import Foundation
 import Speech
 
+/// Downloads the speech model for `locale` if this Mac does not have it yet.
+func installSpeechModel(for locale: Locale) async throws {
+    try await install(makeTranscriber(locale))
+}
+
+private func makeTranscriber(_ locale: Locale) async throws -> SpeechTranscriber {
+    guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
+        throw Failure("on-device transcription does not support locale \(locale.identifier)")
+    }
+    return SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
+}
+
+private func install(_ transcriber: SpeechTranscriber) async throws {
+    if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+        try await request.downloadAndInstall()
+    }
+}
+
 func transcribe(
     _ url: URL,
     source: Source,
@@ -11,19 +29,8 @@ func transcribe(
 ) async throws -> [Utterance] {
     let file = try AVAudioFile(forReading: url)
     guard file.length > 0 else { return [] }
-    guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
-        throw Failure("on-device transcription does not support locale \(locale.identifier)")
-    }
-    let transcriber = SpeechTranscriber(
-        locale: supported,
-        transcriptionOptions: [],
-        reportingOptions: [],
-        attributeOptions: []
-    )
-    if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-        print("downloading the \(supported.identifier) speech model")
-        try await request.downloadAndInstall()
-    }
+    let transcriber = try await makeTranscriber(locale)
+    try await install(transcriber)
     let analyzer = SpeechAnalyzer(modules: [transcriber])
     let collector = Task {
         var utterances: [Utterance] = []

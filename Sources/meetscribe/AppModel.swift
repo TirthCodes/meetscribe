@@ -1,11 +1,18 @@
 import Foundation
 import Observation
 
+/// One meeting waiting for its notes, with the settings that were in effect when it ended.
+struct Job {
+    let folder: URL
+    let settings: Settings
+}
+
 struct Problem {
     enum Remedy {
         case openRecordingSettings
         case startAgain
-        case retryNotes(URL)
+        case retryNotes(Job)
+        case retryDownload(MeetingLanguage)
     }
 
     let title: String
@@ -21,12 +28,15 @@ final class AppModel {
     typealias MakeCapture = (URL, Settings, @escaping (RecorderEvent) -> Void) throws -> any CaptureSession
     typealias WriteNotes = (URL, Settings, @escaping @Sendable (Stage) -> Void) async throws -> NotesResult
 
+    typealias InstallModel = (Locale) async throws -> Void
+
     private(set) var phase = Phase.idle
     private(set) var elapsed = 0.0
     private(set) var levels = Levels()
     private(set) var microphoneOff = false
     private(set) var stage: Stage?
-    private(set) var queue: [URL] = []
+    private(set) var queue: [Job] = []
+    private(set) var downloading: MeetingLanguage?
     private(set) var ready: NotesResult?
     private(set) var problem: Problem?
     var isProblemShown = false
@@ -34,6 +44,7 @@ final class AppModel {
 
     private let makeCapture: MakeCapture
     private let writeNotes: WriteNotes
+    private let installModel: InstallModel
     private var capture: (any CaptureSession)?
     private var folder: URL?
     private var ticker: Task<Void, Never>?
@@ -45,14 +56,17 @@ final class AppModel {
         makeCapture: @escaping MakeCapture = { try Recorder(directory: $0, captureMic: $1.captureMic, onEvent: $2) },
         writeNotes: @escaping WriteNotes = {
             try await process(folder: $0, tracks: sessionTracks(in: $0), settings: $1, progress: $2)
-        }
+        },
+        installModel: @escaping InstallModel = installSpeechModel
     ) {
         self.settings = settings
         self.makeCapture = makeCapture
         self.writeNotes = writeNotes
+        self.installModel = installModel
     }
 
     var currentFolderName: String? { folder?.lastPathComponent }
+    var language: MeetingLanguage { MeetingLanguage(locale: settings.locale) }
     var isCallSilent: Bool { phase == .recording && elapsed > 20 && !levels.heardOthers }
 
     func start() async {
@@ -106,10 +120,33 @@ final class AppModel {
         enqueue(folder)
     }
 
+    /// Applies to the meeting being recorded too, since transcription starts after it ends.
+    func choose(_ language: MeetingLanguage) async {
+        settings.locale = language.locale
+        if case .retryDownload = problem?.remedy { dismissProblem() }
+        downloading = language
+        do {
+            try await installModel(language.locale)
+        } catch {
+            if self.language == language {
+                show(Problem(
+                    title: "\(language.name) is not ready",
+                    detail: "The speech model did not download: \(error.localizedDescription)",
+                    remedy: .retryDownload(language)
+                ))
+            }
+        }
+        if downloading == language { downloading = nil }
+    }
+
     func enqueue(_ folder: URL) {
-        guard !queue.contains(folder) else { return }
+        enqueue(Job(folder: folder, settings: settings))
+    }
+
+    func enqueue(_ job: Job) {
+        guard !isWriting(job.folder) else { return }
         dismissProblem()
-        queue.append(folder)
+        queue.append(job)
         guard writer == nil else { return }
         writer = Task {
             while let next = queue.first {
@@ -119,6 +156,11 @@ final class AppModel {
             stage = nil
             writer = nil
         }
+    }
+
+    /// Compares names, because the same folder can arrive as differently spelled URLs.
+    func isWriting(_ folder: URL) -> Bool {
+        queue.contains { $0.folder.lastPathComponent == folder.lastPathComponent }
     }
 
     func dismissProblem() {
@@ -131,18 +173,18 @@ final class AppModel {
         return ready?.notes
     }
 
-    private func write(_ folder: URL) async {
+    private func write(_ job: Job) async {
         do {
-            ready = try await writeNotes(folder, settings) { stage in
+            ready = try await writeNotes(job.folder, job.settings) { stage in
                 Task { @MainActor in
-                    if self.queue.first == folder { self.stage = stage }
+                    if self.queue.first?.folder == job.folder { self.stage = stage }
                 }
             }
         } catch {
             show(Problem(
                 title: "Notes were not written",
                 detail: "\(error.localizedDescription) The audio is saved.",
-                remedy: .retryNotes(folder)
+                remedy: .retryNotes(job)
             ))
         }
     }

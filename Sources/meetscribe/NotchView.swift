@@ -55,20 +55,26 @@ struct NotchView: View {
                 LevelGlyph(symbol: "mic.fill", level: me, isWarning: false, label: "Your microphone")
             }
         } else if model.phase == .idle, !model.queue.isEmpty {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
-                Text(stageLabel).font(.system(size: 12))
-            }
-            .padding(.horizontal, 4)
-            .help(model.stage?.detail ?? "Writing notes")
+            activity(stageLabel, detail: model.stage?.detail ?? "Writing notes")
+        } else if model.phase == .idle, let language = model.downloading {
+            activity("Downloading", detail: "Downloading the speech model for \(language.name). You can record meanwhile.")
         } else if model.phase == .idle, let ready = model.ready {
-            BarButton(label: ready.summaryError == nil ? "Open notes" : "Open transcript, the summary failed") {
+            BarButton(label: ready.missingSummary == nil ? "Open notes" : "Open transcript, there is no summary") {
                 if let notes = model.takeReady() { actions.openNotes(notes) }
             } content: {
-                Text(ready.summaryError == nil ? "Open notes" : "Open transcript")
+                Text(ready.missingSummary == nil ? "Open notes" : "Open transcript")
                     .font(.system(size: 12, weight: .medium))
             }
         }
+    }
+
+    private func activity(_ label: String, detail: String) -> some View {
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.mini)
+            Text(label).font(.system(size: 12))
+        }
+        .padding(.horizontal, 4)
+        .help(detail)
     }
 
     private var stageLabel: String {
@@ -122,7 +128,7 @@ struct ProblemView: View {
         switch problem.remedy {
         case .openRecordingSettings: "Open Settings"
         case .startAgain: "Start again"
-        case .retryNotes: "Try again"
+        case .retryNotes, .retryDownload: "Try again"
         }
     }
 }

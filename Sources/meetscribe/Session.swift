@@ -14,7 +14,8 @@ enum Stage {
 
 struct NotesResult {
     let notes: URL
-    let summaryError: String?
+    /// Why the notes have no summary, or nil when they have one.
+    let missingSummary: String?
 }
 
 private let pendingSummary = "Summary in progress."
@@ -62,16 +63,26 @@ func process(
 
     guard !turns.isEmpty else {
         try write(nil, status: "No speech was found in the recording.")
-        return NotesResult(notes: notesURL, summaryError: nil)
+        return NotesResult(notes: notesURL, missingSummary: nil)
+    }
+    var caution = ""
+    switch SummarySupport(locale: settings.locale) {
+    case .full:
+        break
+    case .caution(let text):
+        caution = text
+    case .unavailable(let reason):
+        try write(nil, status: reason)
+        return NotesResult(notes: notesURL, missingSummary: reason)
     }
     try write(nil, status: pendingSummary)
     do {
         let summary = try await Summarizer(name: settings.name, progress: { progress(.summarizing($0)) }).summarize(turns)
-        try write(summary)
-        return NotesResult(notes: notesURL, summaryError: nil)
+        try write(summary, status: caution)
+        return NotesResult(notes: notesURL, missingSummary: nil)
     } catch {
         try write(nil, status: "Summary failed: \(error.localizedDescription)")
-        return NotesResult(notes: notesURL, summaryError: error.localizedDescription)
+        return NotesResult(notes: notesURL, missingSummary: error.localizedDescription)
     }
 }
 

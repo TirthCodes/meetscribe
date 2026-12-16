@@ -19,6 +19,8 @@ private final class Harness {
     var written: [String] = []
     var isWritingBlocked = false
     var writeError: Error?
+    var installError: Error?
+    var writtenLocales: [String] = []
 
     lazy var model = AppModel(
         settings: Settings(name: "Me", locale: Locale(identifier: "en-US"), root: root, captureMic: true),
@@ -26,14 +28,18 @@ private final class Harness {
             MainActor.assumeIsolated { self.emit = onEvent }
             return self.capture
         },
-        writeNotes: { [unowned self] folder, _, _ in try await self.write(folder) }
+        writeNotes: { [unowned self] folder, settings, _ in
+            self.writtenLocales.append(settings.locale.identifier)
+            return try await self.write(folder)
+        },
+        installModel: { [unowned self] _ in if let installError = self.installError { throw installError } }
     )
 
     private func write(_ folder: URL) async throws -> NotesResult {
         while isWritingBlocked { try await Task.sleep(for: .milliseconds(5)) }
         if let writeError { throw writeError }
         written.append(folder.lastPathComponent)
-        return NotesResult(notes: folder.appendingPathComponent("notes.md"), summaryError: nil)
+        return NotesResult(notes: folder.appendingPathComponent("notes.md"), missingSummary: nil)
     }
 
     var folders: [String] { (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [] }
@@ -97,16 +103,63 @@ private final class Harness {
         await harness.model.start()
         await harness.model.stop()
         await harness.wait { harness.model.problem != nil && harness.model.queue.isEmpty }
-        guard case .retryNotes(let folder) = harness.model.problem?.remedy else {
+        guard case .retryNotes(let job) = harness.model.problem?.remedy else {
             Issue.record("expected the retry remedy")
             return
         }
         harness.writeError = nil
         await harness.wait { harness.model.stage == nil }
-        harness.model.enqueue(folder)
+        harness.model.enqueue(job)
         await harness.wait { harness.model.ready != nil }
         #expect(harness.model.problem == nil)
     }
+
+    @Test func meetingKeepsTheLanguageItEndedWith() async {
+        let harness = Harness()
+        harness.isWritingBlocked = true
+        await harness.model.start()
+        await harness.model.stop()
+        await harness.model.start()
+        await harness.model.choose(.hindi)
+        await harness.model.stop()
+        await harness.model.choose(.english)
+        harness.isWritingBlocked = false
+        await harness.wait { harness.written.count == 2 }
+        #expect(harness.writtenLocales == ["en-US", "hi-IN"])
+    }
+
+    @Test func failedDownloadOffersRetryAndClearsOnSuccess() async {
+        let harness = Harness()
+        harness.installError = Failure("offline")
+        await harness.model.choose(.gujarati)
+        #expect(harness.model.downloading == nil)
+        guard case .retryDownload(.gujarati) = harness.model.problem?.remedy else {
+            Issue.record("expected the download remedy")
+            return
+        }
+        harness.installError = nil
+        await harness.model.choose(.gujarati)
+        #expect(harness.model.problem == nil)
+    }
+}
+
+@Test func languagesTheSummaryModelGetsWrongAreTranscriptOnly() {
+    #expect(SummarySupport(locale: MeetingLanguage.english.locale) == .full)
+    for language in [MeetingLanguage.hindi, .gujarati] {
+        guard case .unavailable = SummarySupport(locale: language.locale) else {
+            Issue.record("\(language) should have no summary")
+            continue
+        }
+    }
+    guard case .caution = SummarySupport(locale: MeetingLanguage.indianMix.locale) else {
+        Issue.record("mixed speech should carry a caution")
+        return
+    }
+}
+
+@Test func savedIndianEnglishSettingBecomesEnglish() {
+    #expect(MeetingLanguage(locale: Locale(identifier: "en-IN")) == .english)
+    #expect(MeetingLanguage(locale: Locale(identifier: "mul-IN")) == .indianMix)
 }
 
 @Test func interruptedMeetingsAreListedAsUnfinished() throws {

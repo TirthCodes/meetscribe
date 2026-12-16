@@ -1,8 +1,12 @@
 import Foundation
 
-/// Renders the notes file. `summary` is nil while the summary is pending or when it failed.
+/// Renders the notes file. `summary` is nil while the summary is pending or when there is none.
+/// `summaryStatus` says why, or carries a caution about the summary.
 func renderNotes(title: String, turns: [Utterance], name: String, summary: Summary?, summaryStatus: String) -> String {
     var out = "# \(title)\n\n"
+    if !summaryStatus.isEmpty {
+        out += "_\(summaryStatus)_\n\n"
+    }
     if let summary {
         let sections = summary.sections
         let mark: (Section) -> String = { sections.count > 1 ? " [\(stamp($0.start))]" : "" }
@@ -25,8 +29,6 @@ func renderNotes(title: String, turns: [Utterance], name: String, summary: Summa
                 out += (section.notes?.summary ?? "No summary for this part (\(section.failure ?? "unknown error")).") + "\n\n"
             }
         }
-    } else {
-        out += "_\(summaryStatus)_\n\n"
     }
     out += "## Transcript\n\n"
     for turn in turns {

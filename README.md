@@ -17,11 +17,25 @@ This builds `Meetscribe.app`, installs it to `~/Applications`, and opens it. A g
 - Click the circle to start. Click the red button to stop. Notes are then written in the background, and you can start the next meeting meanwhile.
 - While recording, the speaker icon fills with call audio and the microphone icon fills with your voice. An orange speaker means no call audio has been heard in the first 20 seconds. An orange microphone means your side is not being recorded.
 - **Open notes** appears when the notes are ready. It opens them in a reading window you can search and copy from.
-- The arrow opens a menu with recent meetings, the microphone and speech model settings, Open at Login, and Quit. A meeting marked "finish notes" was interrupted. Click it to write its notes from the saved audio.
+- The arrow opens a menu with recent meetings, the microphone and meeting language settings, Open at Login, and Quit. A meeting marked "finish notes" was interrupted. Click it to write its notes from the saved audio.
 
 The icon source is `design/Meetscribe.icon`, which opens in Icon Composer. Building the app needs Xcode to compile it.
 
 The app needs its own Screen & System Audio Recording and Microphone permission, separate from Terminal's. Quitting while recording saves the audio.
+
+## Languages
+
+Choose the language under **Meeting Language** in the menu. It applies when a recording ends, so you can still change it during the meeting. The first use of a language downloads its speech model.
+
+| Choice | Notes |
+|---|---|
+| English | Transcript and summary. US and Indian accents use the same setting. |
+| Hindi, Gujarati | Transcript only. The on-device model invented dates and amounts when it summarized these in testing. |
+| Multiple Languages (India) | Transcript and summary for speech that mixes English with Indian languages. The summary carries a caution about task owners, numbers, and dates. |
+
+Transcripts of Indian languages come out in Latin letters, such as "launch ki tarikh". For a meeting held in English, use English. The mixed setting changed about 9% of the words in an English test meeting.
+
+To redo a meeting in another language, run `meetscribe process ~/Meetings/<folder> --locale hi-IN`.
 
 ## Command line
 
@@ -63,7 +77,7 @@ The audio is written continuously, so a crash or a closed terminal window keeps 
 | Option | Effect |
 |---|---|
 | `--name <name>` | Your name in the notes. Default is your macOS first name. |
-| `--locale <id>` | Speech model, `en-US` or `en-IN`. Default is `en-US`. |
+| `--locale <id>` | Meeting language, such as `en-US`, `hi-IN`, `gu-IN`, or `mul-IN`. Default is `en-US`. |
 | `--out <folder>` | Where meeting folders go. Default is `~/Meetings`. |
 | `--no-mic` | Record system audio only. |
 
